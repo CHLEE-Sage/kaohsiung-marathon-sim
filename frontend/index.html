@@ -1,0 +1,2212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🏃 高雄國際馬拉松模擬器</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0a0e1a;
+      --surface: #111827;
+      --surface2: #1a2235;
+      --accent: #f59e0b;
+      --accent2: #3b82f6;
+      --accent3: #10b981;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --border: rgba(255, 255, 255, 0.07);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Layout ── */
+    #app {
+      display: grid;
+      grid-template-columns: var(--left-w, 320px) 6px 1fr 6px var(--right-w, 320px);
+      grid-template-rows: 60px 1fr 6px var(--bottom-h, 180px);
+      height: 100vh;
+    }
+
+    #header {
+      grid-column: 1/-1;
+      grid-row: 1;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+    }
+
+    #left-panel {
+      grid-row: 2;
+      background: var(--surface);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow-x: hidden;
+    }
+
+    #map-container {
+      grid-row: 2;
+      position: relative;
+      min-width: 0;
+    }
+
+    #right-panel {
+      grid-row: 2;
+      background: var(--surface);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow-x: hidden;
+    }
+
+    /* ── Bottom resize handle ── */
+    #resize-bottom {
+      grid-column: 1/-1;
+      grid-row: 3;
+      background: var(--border);
+      cursor: row-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: background 0.15s;
+      z-index: 50;
+      position: relative;
+    }
+
+    #resize-bottom:hover,
+    #resize-bottom.dragging {
+      background: rgba(245, 158, 11, 0.5);
+    }
+
+    #resize-bottom::after {
+      content: '···';
+      color: var(--muted);
+      font-size: 14px;
+      letter-spacing: 3px;
+      pointer-events: none;
+    }
+
+    #resize-bottom:hover::after,
+    #resize-bottom.dragging::after {
+      color: var(--accent);
+    }
+
+    /* ── Bottom bar (Agent Log) ── */
+    #bottom-bar {
+      grid-column: 1/-1;
+      grid-row: 4;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #bottom-bar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--surface2);
+    }
+
+    #bottom-bar-header .bh-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #bottom-bar-header h3 {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    #log-entry-count {
+      font-size: 0.65rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1px 7px;
+      color: var(--muted);
+    }
+
+    #btn-toggle-log {
+      padding: 2px 10px;
+      font-size: 0.7rem;
+      line-height: 1.4;
+    }
+
+    /* ── Resize handles ── */
+    .resize-handle {
+      grid-row: 2;
+      background: var(--border);
+      cursor: col-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: background 0.15s;
+      z-index: 50;
+      position: relative;
+    }
+
+    .resize-handle:hover,
+    .resize-handle.dragging {
+      background: rgba(245, 158, 11, 0.5);
+    }
+
+    .resize-handle::after {
+      content: '⋮';
+      color: var(--muted);
+      font-size: 14px;
+      letter-spacing: -2px;
+      line-height: 1;
+      pointer-events: none;
+    }
+
+    .resize-handle:hover::after,
+    .resize-handle.dragging::after {
+      color: var(--accent);
+    }
+
+    /* Tooltip on hover */
+    .resize-handle[title]:hover::before {
+      content: attr(title);
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 10px;
+      padding: 3px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      pointer-events: none;
+      border: 1px solid var(--border);
+      z-index: 100;
+    }
+
+    #resize-left {
+      grid-column: 2;
+      grid-row: 2;
+    }
+
+    #resize-left[title]:hover::before {
+      left: 8px;
+    }
+
+    #resize-right {
+      grid-column: 4;
+      grid-row: 2;
+    }
+
+    #resize-right[title]:hover::before {
+      right: 8px;
+    }
+
+    /* ── Header ── */
+    #header h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    #header .subtitle {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    #header .spacer {
+      flex: 1;
+    }
+
+    #status-badge {
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+    }
+
+    #status-badge.planning {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    #status-badge.evaluating {
+      background: rgba(59, 130, 246, 0.2);
+      border-color: var(--accent2);
+      color: var(--accent2);
+    }
+
+    #status-badge.simulating {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: var(--accent3);
+      color: var(--accent3);
+    }
+
+    #status-badge.ready {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: var(--accent3);
+      color: var(--accent3);
+    }
+
+    /* ── Panels ── */
+    .panel-section {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-section h3 {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .panel-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .agent-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .agent-planner {
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .agent-evaluator {
+      background: rgba(59, 130, 246, 0.2);
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+
+    .agent-simulator {
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+
+    .agent-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #000;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #fbbf24;
+    }
+
+    .btn-blue {
+      background: var(--accent2);
+      color: #fff;
+    }
+
+    .btn-blue:hover:not(:disabled) {
+      background: #60a5fa;
+    }
+
+    .btn-green {
+      background: var(--accent3);
+      color: #fff;
+    }
+
+    .btn-green:hover:not(:disabled) {
+      background: #34d399;
+    }
+
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: #2a3448;
+    }
+
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 0.75rem;
+      width: auto;
+    }
+
+    /* ── Log / chat ── */
+    #agent-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 0;
+    }
+
+    .log-entry {
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .log-thinking {
+      background: var(--surface2);
+      border-left: 3px solid var(--accent);
+    }
+
+    .log-tool {
+      background: rgba(59, 130, 246, 0.1);
+      border-left: 3px solid var(--accent2);
+    }
+
+    .log-result {
+      background: rgba(16, 185, 129, 0.1);
+      border-left: 3px solid var(--accent3);
+    }
+
+    .log-score {
+      background: var(--surface2);
+      border-left: 3px solid var(--accent);
+    }
+
+    .log-error {
+      background: rgba(239, 68, 68, 0.1);
+      border-left: 3px solid var(--danger);
+    }
+
+    .log-entry strong {
+      display: block;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .log-entry .detail {
+      color: var(--muted);
+      font-size: 0.7rem;
+      margin-top: 4px;
+    }
+
+    /* ── Score bars ── */
+    .score-item {
+      margin-bottom: 8px;
+    }
+
+    .score-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      margin-bottom: 3px;
+    }
+
+    .score-label span:last-child {
+      font-weight: 700;
+    }
+
+    .score-bar-bg {
+      background: var(--surface2);
+      border-radius: 4px;
+      height: 6px;
+      overflow: hidden;
+    }
+
+    .score-bar {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.8s ease;
+    }
+
+    .score-bar.high {
+      background: var(--accent3);
+    }
+
+    .score-bar.mid {
+      background: var(--accent);
+    }
+
+    .score-bar.low {
+      background: var(--danger);
+    }
+
+    /* ── Overall score ── */
+    #overall-score-ring {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px;
+      background: var(--surface2);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .score-ring {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+    }
+
+    .score-ring svg {
+      transform: rotate(-90deg);
+    }
+
+    .score-ring .ring-value {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.9rem;
+      font-weight: 800;
+    }
+
+    .score-ring-info h4 {
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .score-ring-info p {
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .badge-pass {
+      color: var(--accent3);
+    }
+
+    .badge-fail {
+      color: var(--danger);
+    }
+
+    /* ── Map ── */
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .leaflet-tile {
+      filter: brightness(0.85) saturate(0.9);
+    }
+
+    /* ── Runner dots ── */
+    .runner-dot {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+
+    .runner-elite {
+      background: #f59e0b;
+      box-shadow: 0 0 6px #f59e0b;
+    }
+
+    .runner-fast {
+      background: #3b82f6;
+    }
+
+    .runner-average {
+      background: #10b981;
+    }
+
+    .runner-walker {
+      background: #8b5cf6;
+    }
+
+    /* ── Thought bubble ── */
+    .thought-bubble {
+      position: absolute;
+      background: rgba(10, 14, 26, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 10px;
+      white-space: nowrap;
+      pointer-events: none;
+      transform: translate(-50%, -120%);
+      color: var(--text);
+      z-index: 1000;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .thought-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -5px;
+      left: 50%;
+      transform: translateX(-50%);
+      border: 5px solid transparent;
+      border-top-color: rgba(10, 14, 26, 0.95);
+      border-bottom: none;
+    }
+
+    /* ── Map overlays ── */
+    #map-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    #race-clock {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: rgba(10, 14, 26, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 20px;
+      text-align: center;
+      display: none;
+    }
+
+    #race-clock h2 {
+      font-size: 1.8rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 2px;
+    }
+
+    #race-clock small {
+      font-size: 0.65rem;
+      color: var(--muted);
+    }
+
+    #runners-count {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--accent3);
+    }
+
+    /* ── Stats panel ── */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .stat-card .val {
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .stat-card .label {
+      font-size: 0.65rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* ── Improvements list ── */
+    .improvement-item {
+      display: flex;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.72rem;
+    }
+
+    .improvement-item:last-child {
+      border: none;
+    }
+
+    .improvement-item::before {
+      content: '→';
+      color: var(--accent2);
+      flex-shrink: 0;
+    }
+
+    /* ── Progress steps ── */
+    .steps {
+      display: flex;
+      gap: 0;
+    }
+
+    .step {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.65rem;
+      color: var(--muted);
+      position: relative;
+    }
+
+    .step::after {
+      content: '';
+      position: absolute;
+      top: 10px;
+      left: 60%;
+      width: 80%;
+      height: 2px;
+      background: var(--border);
+      z-index: 0;
+    }
+
+    .step:last-child::after {
+      display: none;
+    }
+
+    .step-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--surface2);
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      z-index: 1;
+    }
+
+    .step.done .step-dot {
+      background: var(--accent3);
+      border-color: var(--accent3);
+      color: #000;
+    }
+
+    .step.active .step-dot {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #000;
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4);
+      }
+
+      50% {
+        box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+      }
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 2px;
+    }
+
+    /* ── Prompt edit ── */
+    #prompt-input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      resize: none;
+      font-family: inherit;
+      line-height: 1.5;
+    }
+
+    #prompt-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    /* ── Loading spinner ── */
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--border);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* ── Legend ── */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.68rem;
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <!-- ── HEADER ── -->
+    <header id="header">
+      <div>🏃</div>
+      <div>
+        <h1>高雄國際馬拉松模擬器</h1>
+        <div class="subtitle">Multi-Agent AI System powered by Claude | Kaohsiung International Marathon</div>
+      </div>
+      <div class="spacer"></div>
+      <!-- Pipeline steps -->
+      <div class="steps" style="width:240px">
+        <div class="step" id="step-plan">
+          <div class="step-dot">1</div><span>Plan</span>
+        </div>
+        <div class="step" id="step-eval">
+          <div class="step-dot">2</div><span>Evaluate</span>
+        </div>
+        <div class="step" id="step-sim">
+          <div class="step-dot">3</div><span>Simulate</span>
+        </div>
+      </div>
+      <div id="status-badge">Idle</div>
+    </header>
+
+    <!-- ── LEFT PANEL ── -->
+    <div id="left-panel">
+      <!-- Agent controls -->
+      <div class="panel-section">
+        <h3>Agent Pipeline</h3>
+
+        <!-- Planner -->
+        <div class="panel-title-row">
+          <div class="agent-icon agent-planner">🗺️</div>
+          <div>
+            <div class="agent-label">Planner Agent</div>
+            <div style="font-size:0.65rem;color:var(--muted)">Route design & logistics</div>
+          </div>
+        </div>
+        <textarea id="prompt-input" rows="3"
+          placeholder="描述這場馬拉松...">規劃 2026 高雄國際馬拉松，5,000 名跑者，起終點：世運主場館。官方 GPX 路線：世運大道→左楠路→德民路(5K)→橋都路→橋新一路(10K)→成功北路→國軒路(15K)→介壽路→石路(20K)→四維路(25K)→赤崁路→沿海路(30K)→藍昌路(35K)→軍校路(40K)→世運大道 FINISH。05:30 起跑，42.195公里，8個補給站。請規劃完整後勤與安全方案。</textarea>
+        <button id="btn-plan" class="btn btn-primary" style="margin-top:8px" onclick="runPlanner()">
+          <span>🗺️ Run Planner Agent</span>
+        </button>
+
+        <!-- Evaluator -->
+        <div class="panel-title-row" style="margin-top:14px">
+          <div class="agent-icon agent-evaluator">⚖️</div>
+          <div>
+            <div class="agent-label">Evaluator Agent</div>
+            <div style="font-size:0.65rem;color:var(--muted)">Quality scoring (7 criteria)</div>
+          </div>
+        </div>
+        <button id="btn-eval" class="btn btn-blue" disabled onclick="runEvaluator()">
+          <span>⚖️ Run Evaluator Agent</span>
+        </button>
+
+        <!-- Simulator -->
+        <div class="panel-title-row" style="margin-top:14px">
+          <div class="agent-icon agent-simulator">🏃</div>
+          <div>
+            <div class="agent-label">Simulator Agent</div>
+            <div style="font-size:0.65rem;color:var(--muted)">Runner behavior config</div>
+          </div>
+        </div>
+        <button id="btn-sim" class="btn btn-green" disabled onclick="runSimulator()">
+          <span>🏃 Run Simulator Agent</span>
+        </button>
+      </div>
+
+      <!-- Simulation controls -->
+      <div class="panel-section">
+        <h3>Race Controls</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-start-race" class="btn btn-primary btn-sm" disabled onclick="startRace()">▶ Start
+            Race</button>
+          <button id="btn-pause-race" class="btn btn-ghost btn-sm" disabled onclick="pauseRace()">⏸ Pause</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetAll()">↺ Reset</button>
+        </div>
+        <div style="margin-top:10px;font-size:0.72rem;color:var(--muted)">
+          Simulation speed:
+          <input type="range" id="speed-slider" min="20" max="300" value="60" step="10" style="width:100%;margin-top:4px"
+            oninput="updateSpeed(this.value)">
+          <span id="speed-label">60x</span>
+        </div>
+      </div>
+
+      <!-- Runner legend -->
+      <div class="panel-section">
+        <h3>Runner Types</h3>
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#f59e0b;box-shadow:0 0 4px #f59e0b"></div>Elite (&lt;3h)
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#3b82f6"></div>Fast (3-3:45h)
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#10b981"></div>Average (3:45-4:30h)
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#8b5cf6"></div>Walker (4:30h+)
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── RESIZE HANDLE LEFT ── -->
+    <div id="resize-left" class="resize-handle" title="拖曳縮放 · 雙擊收合"></div>
+
+    <!-- ── MAP ── -->
+    <div id="map-container">
+      <div id="map"></div>
+      <div id="map-controls">
+        <button class="btn btn-ghost btn-sm" onclick="fitRoute()">🔍 Fit Route</button>
+        <button class="btn btn-ghost btn-sm" onclick="toggleSatellite()">🛰 Satellite</button>
+        <button id="btn-follow" class="btn btn-ghost btn-sm" onclick="toggleFollow()">👁 Follow Leader</button>
+      </div>
+      <div id="race-clock">
+        <div id="runners-count">0</div>
+        <small>runners on course</small>
+        <h2 id="clock-display">0:00:00</h2>
+        <small>race time elapsed</small>
+      </div>
+    </div>
+
+    <!-- ── RESIZE HANDLE RIGHT ── -->
+    <div id="resize-right" class="resize-handle" title="拖曳縮放 · 雙擊收合"></div>
+
+    <!-- ── RIGHT PANEL ── -->
+    <div id="right-panel">
+      <!-- Stats -->
+      <div class="panel-section">
+        <h3>Race Statistics</h3>
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="val" id="stat-runners">10,000</div>
+            <div class="label">Total Runners</div>
+          </div>
+          <div class="stat-card">
+            <div class="val" id="stat-finished">0</div>
+            <div class="label">Finished</div>
+          </div>
+          <div class="stat-card">
+            <div class="val" id="stat-leader">—</div>
+            <div class="label">領跑員配速</div>
+          </div>
+          <div class="stat-card">
+            <div class="val" id="stat-mile">—</div>
+            <div class="label">領跑員位置</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Evaluation scores -->
+      <div class="panel-section">
+        <h3>Evaluation Scores</h3>
+        <div id="overall-score-ring" style="display:none">
+          <div class="score-ring">
+            <svg width="56" height="56" viewBox="0 0 56 56">
+              <circle cx="28" cy="28" r="22" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="4" />
+              <circle id="score-arc" cx="28" cy="28" r="22" fill="none" stroke="#10b981" stroke-width="4"
+                stroke-dasharray="138.2" stroke-dashoffset="138.2" stroke-linecap="round" />
+            </svg>
+            <div class="ring-value" id="score-number">—</div>
+          </div>
+          <div class="score-ring-info">
+            <h4 id="score-verdict">Pending</h4>
+            <p id="score-subtitle">Run evaluator to score</p>
+          </div>
+        </div>
+        <div id="score-bars" style="margin-top:10px"></div>
+      </div>
+
+      <!-- Route info -->
+      <div class="panel-section">
+        <h3>Route Information</h3>
+        <div style="font-size:0.75rem;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">距離</span><span
+              style="font-weight:600">42.195 km</span></div>
+          <div style="display:flex;justify-content:space-between"><span
+              style="color:var(--muted)">起點</span><span>世運主場館（世運大道）</span></div>
+          <div style="display:flex;justify-content:space-between"><span
+              style="color:var(--muted)">終點</span><span>世運主場館（世運大道）</span></div>
+          <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">補給站</span><span
+              id="info-aid">8</span></div>
+          <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">醫療站</span><span
+              id="info-med">7</span></div>
+          <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">流動廁所</span><span
+              id="info-potty">235+</span></div>
+          <div style="display:flex;justify-content:space-between"><span
+              style="color:var(--muted)">起跑時間</span><span>05:30 AM</span></div>
+        </div>
+      </div>
+
+      <!-- Improvements -->
+      <div class="panel-section" id="improvements-section" style="display:none">
+        <h3>Improvement Suggestions</h3>
+        <div id="improvements-list"></div>
+      </div>
+
+      <!-- Sim params summary -->
+      <div class="panel-section" id="sim-summary" style="display:none">
+        <h3>Simulation Config</h3>
+        <div id="sim-config-display" style="font-size:0.72rem;display:flex;flex-direction:column;gap:5px"></div>
+      </div>
+    </div>
+
+    <!-- ── HORIZONTAL RESIZE HANDLE (bottom bar) ── -->
+    <div id="resize-bottom" title="拖曳縮放 · 雙擊收合"></div>
+
+    <!-- ── BOTTOM BAR — Agent Activity Log ── -->
+    <div id="bottom-bar">
+      <div id="bottom-bar-header">
+        <div class="bh-left">
+          <h3>🤖 Agent Activity Log</h3>
+          <span id="log-entry-count"></span>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btn-toggle-log" onclick="toggleBottomBar()" title="收合/展開">↕</button>
+      </div>
+      <div id="agent-log">
+        <div class="log-entry log-thinking" style="color:var(--muted)">Waiting for agent activation...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ── Constants ───────────────────────────────────────────────────────────────
+    const API = 'http://localhost:8000';
+
+    // ── Map setup ───────────────────────────────────────────────────────────────
+    // 2026 GPX bounding box: lat 22.694-22.784, lon 120.243-120.320
+    // Center of route extent
+    const map = L.map('map', { zoomControl: false }).setView([22.739, 120.281], 11);
+
+    let tileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19
+    }).addTo(map);
+
+    let satelliteLayer = null;
+    let usingSatellite = false;
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    // ── State ────────────────────────────────────────────────────────────────────
+    let routeData = null;
+    let routePolyline = null;
+    let runners = [];
+    let animationFrame = null;
+    let raceStarted = false;
+    let racePaused = false;
+    let raceTime = 0; // seconds
+    let simSpeed = 60;
+    let simParams = null;
+    let followLeader = false;
+    let lastTimestamp = null;
+    let finishedCount = 0;
+
+    // ── Route loading ────────────────────────────────────────────────────────────
+    async function loadRoute() {
+      try {
+        const res = await fetch(`${API}/api/route`);
+        routeData = await res.json();
+        buildCumulativeDistances();
+        drawRoute();
+        drawFacilities();
+      } catch (e) {
+        logEntry('error', 'Cannot connect to backend. Make sure the server is running on port 8000.');
+        // Draw a demo route offline
+        loadDemoRoute();
+      }
+    }
+
+    function loadDemoRoute() {
+      // Fallback route — 2026 高雄富邦馬拉松官方路線（真實 GPX 座標，42.38km，164點）
+      routeData = {
+        waypoints: [
+          { lat: 22.700779, lon: 120.295313, name: "起點 – 世運主場館" },
+          { lat: 22.693808, lon: 120.292487, name: "左楠路 – 1K" },
+          { lat: 22.693674, lon: 120.299163, name: "左楠路 東行" },
+          { lat: 22.697857, lon: 120.302036, name: "左楠路 北行 – 2K" },
+          { lat: 22.707551, lon: 120.302224, name: "左楠路 北行 – 3K" },
+          { lat: 22.715111, lon: 120.301480, name: "德民路 接近 – 4K" },
+          { lat: 22.722743, lon: 120.298160, name: "德民路 – 5K 補給站" },
+          { lat: 22.725759, lon: 120.307880, name: "橋都路 – 6K" },
+          { lat: 22.729518, lon: 120.314045, name: "橋都路 – 7K" },
+          { lat: 22.737636, lon: 120.318413, name: "橋新一路 北側 – 8K" },
+          { lat: 22.737906, lon: 120.318134, name: "橋新一路 折返" },
+          { lat: 22.736408, lon: 120.309621, name: "橋新一路 – 9K" },
+          { lat: 22.735885, lon: 120.303049, name: "橋新一路 – 10K 補給站" },
+          { lat: 22.740611, lon: 120.302638, name: "成功北路 – 10.4K" },
+          { lat: 22.750071, lon: 120.313935, name: "成功北路 – 12K" },
+          { lat: 22.760022, lon: 120.309369, name: "成功北路 – 13K" },
+          { lat: 22.778670, lon: 120.299225, name: "國軒路 – 15K 補給站" },
+          { lat: 22.782170, lon: 120.296797, name: "國軒路 最北 – 16K" },
+          { lat: 22.784437, lon: 120.285929, name: "國軒路 最北點" },
+          { lat: 22.784373, lon: 120.272982, name: "介壽路 – 18.7K" },
+          { lat: 22.780028, lon: 120.270554, name: "石路 – 20K 補給站" },
+          { lat: 22.769027, lon: 120.267870, name: "石路 – 21K" },
+          { lat: 22.767320, lon: 120.258733, name: "中正路 – 22K" },
+          { lat: 22.770536, lon: 120.257900, name: "四維路 – 25K 補給站" },
+          { lat: 22.762506, lon: 120.249029, name: "赤崁路 – 26.5K" },
+          { lat: 22.761932, lon: 120.242993, name: "沿海路 最西點 – 27.4K" },
+          { lat: 22.755631, lon: 120.245843, name: "沿海路 – 28K" },
+          { lat: 22.747052, lon: 120.246091, name: "沿海路 – 29K" },
+          { lat: 22.738170, lon: 120.247356, name: "沿海路 – 30K 補給站" },
+          { lat: 22.733492, lon: 120.252616, name: "沿海路 – 31K" },
+          { lat: 22.726202, lon: 120.266997, name: "藍昌路 – 35K 補給站" },
+          { lat: 22.729509, lon: 120.271016, name: "中庄路 – 35.6K" },
+          { lat: 22.718090, lon: 120.277924, name: "軍校路 – 37K" },
+          { lat: 22.716779, lon: 120.287394, name: "軍校路 – 40K 補給站" },
+          { lat: 22.710540, lon: 120.292613, name: "世運大道 – 41K" },
+          { lat: 22.701846, lon: 120.292574, name: "世運大道 – 42K" },
+          { lat: 22.703277, lon: 120.294862, name: "終點 – 世運主場館 🏁" }
+        ],
+        facilities: [
+          { index: 6, km: 5, name: "5K – 德民路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 9, km: null, name: "水站 – 橋都路", services: ["water", "sponge"] },
+          { index: 12, km: 10, name: "10K – 橋新一路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 16, km: 15, name: "15K – 國軒路", services: ["water", "sponge"] },
+          { index: 20, km: 20, name: "20K – 石路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 23, km: 25, name: "25K – 四維路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 28, km: 30, name: "30K – 沿海路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 30, km: 35, name: "35K – 藍昌路", services: ["supply", "medical", "water", "toilet"] },
+          { index: 33, km: 40, name: "40K – 軍校路", services: ["medical", "water"] }
+        ]
+      };
+      buildCumulativeDistances();
+      drawRoute();
+      drawFacilities();
+    }
+
+    function drawRoute() {
+      if (!routeData) return;
+      const pts = routeData.waypoints.map(p => [p.lat, p.lon]);
+
+      if (routePolyline) map.removeLayer(routePolyline);
+
+      // Glow effect: draw multiple layers
+      L.polyline(pts, { color: '#1a3a5c', weight: 8, opacity: 0.6 }).addTo(map);
+      routePolyline = L.polyline(pts, {
+        color: '#3b82f6', weight: 3, opacity: 0.9,
+        dashArray: null
+      }).addTo(map);
+
+      // Start / Finish markers
+      const startPt = pts[0];
+      const finishPt = pts[pts.length - 1];
+
+      L.marker(startPt, { icon: createIcon('🟢', '起點') }).addTo(map).bindPopup('🟢 起點 – 世運主場館（世運大道）');
+      L.marker(finishPt, { icon: createIcon('🏁', '終點') }).addTo(map).bindPopup('🏁 終點 – 世運主場館（世運大道）');
+
+      map.fitBounds(routePolyline.getBounds(), { padding: [40, 40] });
+    }
+
+    // Service type config — matches official map legend
+    const SERVICE_CFG = {
+      supply: { emoji: '★', color: '#f59e0b', label: '補給站', bg: '#78350f' },
+      medical: { emoji: '✚', color: '#ef4444', label: '醫護站', bg: '#7f1d1d' },
+      water: { emoji: '💧', color: '#3b82f6', label: '水站', bg: '#1e3a5f' },
+      sponge: { emoji: '🧽', color: '#10b981', label: '海綿站', bg: '#064e3b' },
+      toilet: { emoji: '🚻', color: '#8b5cf6', label: '廁所', bg: '#3b0764' },
+    };
+
+    let facilityLayers = [];
+
+    function drawFacilities() {
+      if (!routeData) return;
+      const wps = routeData.waypoints;
+
+      // Remove old facility markers
+      facilityLayers.forEach(l => map.removeLayer(l));
+      facilityLayers = [];
+
+      // Prefer unified FACILITIES list from backend; fallback to old aid_stations
+      const facilities = routeData.facilities || routeData.aid_stations || [];
+
+      facilities.forEach(f => {
+        const idx = Math.min(f.index, wps.length - 1);
+        const wp = wps[idx];
+        if (!wp) return;
+
+        const services = f.services || ['supply'];
+        const primary = services[0];
+        const cfg = SERVICE_CFG[primary] || SERVICE_CFG.supply;
+
+        // Build popup
+        const serviceIcons = services.map(s => {
+          const sc = SERVICE_CFG[s];
+          return sc ? `<span title="${sc.label}">${sc.emoji} ${sc.label}</span>` : s;
+        }).join('&nbsp;&nbsp;');
+
+        const kmLabel = f.km ? `<strong>${f.km}K</strong> &mdash; ` : '';
+        const popup = `${kmLabel}${f.name}<br><small style="color:#aaa">${serviceIcons}</small>`;
+
+        // Marker size: bigger for full-service KM stations
+        const isKm = !!f.km;
+        const marker = L.marker([wp.lat, wp.lon], {
+          icon: createFacilityIcon(services, f.km, cfg, isKm),
+          zIndexOffset: isKm ? 200 : 100,
+        }).addTo(map).bindPopup(popup);
+
+        facilityLayers.push(marker);
+      });
+    }
+
+    function createFacilityIcon(services, km, cfg, isKm) {
+      const size = isKm ? 20 : 14;
+      const label = km ? `<div style="font-size:7px;color:#fff;font-weight:700;text-shadow:0 1px 2px #000;margin-top:1px;line-height:1">${km}K</div>` : '';
+
+      // For KM stations show primary icon + small indicators for extra services
+      const extras = services.slice(1).map(s => {
+        const sc = SERVICE_CFG[s];
+        return sc ? `<span style="font-size:7px">${sc.emoji}</span>` : '';
+      }).join('');
+
+      return L.divIcon({
+        html: `<div style="display:flex;flex-direction:column;align-items:center;gap:1px">
+      <div style="background:${cfg.bg};color:${cfg.color};border:2px solid ${cfg.color};border-radius:${isKm ? '4px' : '50%'};width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${isKm ? 10 : 8}px;box-shadow:0 1px 4px rgba(0,0,0,0.6);font-weight:700">${cfg.emoji}${extras}</div>
+      ${label}
+    </div>`,
+        className: '',
+        iconAnchor: [size / 2, size / 2],
+        iconSize: [size, km ? size + 12 : size],
+      });
+    }
+
+    function createIcon(emoji, label) {
+      return L.divIcon({
+        html: `<div style="font-size:18px;text-align:center;line-height:1">${emoji}<div style="font-size:9px;color:#fff;font-weight:700;text-shadow:0 1px 2px #000;margin-top:2px">${label}</div></div>`,
+        className: '', iconAnchor: [16, 20], iconSize: [32, 28]
+      });
+    }
+
+    function createSmallIcon(emoji) {
+      return L.divIcon({ html: `<div style="font-size:14px">${emoji}</div>`, className: '', iconAnchor: [8, 8], iconSize: [16, 16] });
+    }
+
+    // ── Runner simulation ────────────────────────────────────────────────────────
+    const RUNNER_COUNT = 150; // visible sample (represents 10,000)
+    const runnerLayers = [];
+    let thoughtBubbleDom = null;
+    let thoughtTimer = null;
+
+    const THOUGHTS_BY_STAGE = {
+      // 0–30%：0–12K，橋頭早晨，興奮期
+      early: [
+        "🌅 橋頭的早晨空氣超棒！", "配速完美，GO！", "5K 就到了，順順跑！",
+        "為何我凌晨三點起床報名😂", "Let's GO！橋新一路衝衝！",
+        "補給站有香蕉嗎？🍌", "國軒路快到了，加油！"
+      ],
+      // 30–70%：12K–29K，疲勞開始 / 上坡 / 沿海路
+      mid: [
+        "專注！一步一步...", "腿開始說話了...", "補給站在哪裡？🥤",
+        "國軒路這坡⋯殺了我🏔️", "海風！沿海路真的有海風！",
+        "上坡快結束了吧？求求你", "好熱喔⋯高雄你贏了",
+        "海綿站！我的救命稻草🧽"
+      ],
+      // 70–95%：29K–40K，撞牆期
+      late: [
+        "糟糕的主意。但好壯觀。", "一步一步⋯", "藍昌路35K，快了快了！",
+        "腿已離婚🤥", "Never again（明年再說）",
+        "叫救護車⋯不，撐住！", "軍校路40K⋯只剩2K！我看到了！"
+      ],
+      // 95%–終點
+      finish: [
+        "我做到了！🏆", "獎牌！食物！世運主場館！🥇",
+        "高雄你美麗的怪物❤️", "叫救護車⋯還好。我覺得。",
+        "世運大道！終點線！衝！！！"
+      ]
+    };
+
+    function initRunners() {
+      if (!routeData) return;
+      // Clear old runners
+      runners.forEach(r => { if (r.marker) map.removeLayer(r.marker); });
+      runners = [];
+
+      // ── Read from Agent sim_params if available, else use defaults ──────────
+      const pop = simParams?.set_runner_population || {};
+      const paceModel = simParams?.set_pace_model || {};
+      const events = simParams?.set_race_events || {};
+
+      const numWaves = Math.max(1, pop.start_waves || 5);
+      const waveIntervalSec = (events.wave_interval_minutes || 3) * 60; // sim-seconds between waves
+
+      // Distribution percentages from Agent (fall back to sensible defaults)
+      const rawPcts = [
+        (pop.elite_pct || 1),
+        (pop.fast_pct || 9),
+        (pop.average_pct || 35),
+        (pop.recreational_pct || 40),
+        (pop.walker_pct || 15),
+      ];
+      const sumPct = rawPcts.reduce((a, b) => a + b, 0);
+      const [ePct, fPct, aPct, rPct, wPct] = rawPcts.map(p => p / sumPct);
+
+      // Runner archetypes — speedMult calibrated to realistic finish times
+      //   Base: average runner (1.0x) = 4:30 finish (16200 sim-sec)
+      //   speedMult = 16200 / target_sim_secs
+      //   Elite 1.80x → 2:30  |  Fast 1.31x → 3:25  |  Avg 1.00x → 4:30
+      //   Recreational 0.81x → 5:35  |  Walker 0.64x → 7:03
+      const types = [
+        { type: 'elite',        color: '#f59e0b', glow: true,  pct: ePct, speedMult: 1.80, wave: 0 },
+        { type: 'fast',         color: '#3b82f6', glow: false, pct: fPct, speedMult: 1.31, wave: 1 },
+        { type: 'average',      color: '#10b981', glow: false, pct: aPct, speedMult: 1.00, wave: 2 },
+        { type: 'recreational', color: '#6366f1', glow: false, pct: rPct, speedMult: 0.81, wave: 3 },
+        { type: 'walker',       color: '#8b5cf6', glow: false, pct: wPct, speedMult: 0.64, wave: 4 },
+      ];
+
+      const dnfRate = paceModel.wall_probability || 0.025;
+
+      for (let i = 0; i < RUNNER_COUNT; i++) {
+        // Assign runner to a type by cumulative probability
+        const rand = Math.random();
+        let cum = 0, runnerType = types[2];
+        for (const t of types) { cum += t.pct; if (rand < cum) { runnerType = t; break; } }
+
+        // Wave index clamped to actual number of waves
+        const waveIdx = Math.min(runnerType.wave, numWaves - 1);
+
+        // Each runner releases at their wave time + small jitter (±20 sim-sec within same wave)
+        const jitter = (Math.random() - 0.5) * 40;
+        const waveDelaySec = Math.max(0, waveIdx * waveIntervalSec + jitter);
+
+        // ── 個人 positive split 傾向（研究：78% 跑者後半段比前段慢）────────────
+        // Elite 較能控速；Recreational/Walker 更容易崩速
+        const baseSlowdown = (paceModel.avg_slowdown_factor || 1.08);
+        const splitVariance = runnerType.type === 'elite' ? 0.03
+          : runnerType.type === 'fast' ? 0.05
+            : runnerType.type === 'average' ? 0.08
+              : runnerType.type === 'recreational' ? 0.13
+                : 0.18; // walker
+        // 向正 split 偏移（-0.35 bias → 更多人後半段較慢）
+        const personalSlowdown = baseSlowdown * (1.0 + (Math.random() - 0.35) * splitVariance);
+
+        runners.push({
+          id: i,
+          type: runnerType.type,
+          color: runnerType.color,
+          glow: runnerType.glow,
+          progress: 0,
+          speed: runnerType.speedMult * (0.88 + Math.random() * 0.24),
+          curSpeed: 0,
+          personalSlowdown,               // 個人崩速係數（研究數據）
+          aidCooldown: 0,        // 補給站停頓倒數（秒）
+          waveDelaySec: waveDelaySec,
+          released: waveIdx === 0,
+          finished: false,
+          dnf: Math.random() < dnfRate,
+          dnfAt: 0.4 + Math.random() * 0.4,
+          thoughtStage: 'early',
+          marker: null,
+          showThought: i < 8 && Math.random() < 0.5,
+        });
+      }
+    }
+
+    function createRunnerMarker(runner) {
+      const size = runner.type === 'elite' ? 8 : 6;
+      const glow = runner.glow ? `box-shadow: 0 0 8px ${runner.color};` : '';
+      return L.divIcon({
+        html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${runner.color};${glow}opacity:0.9"></div>`,
+        className: '', iconAnchor: [size / 2, size / 2], iconSize: [size, size]
+      });
+    }
+
+    // ── 累積距離表（解決直線快/轉彎慢的 waypoint 密度問題）─────────────────
+    let routeCumDist = null;  // cumulative metres at each waypoint
+    let routeTotalDist = 0;
+
+    function buildCumulativeDistances() {
+      if (!routeData) return;
+      const wps = routeData.waypoints;
+      routeCumDist = [0];
+      for (let i = 1; i < wps.length; i++) {
+        const lat1 = wps[i-1].lat * Math.PI / 180;
+        const lat2 = wps[i].lat   * Math.PI / 180;
+        const dlat = (wps[i].lat - wps[i-1].lat) * Math.PI / 180;
+        const dlon = (wps[i].lon - wps[i-1].lon) * Math.PI / 180;
+        // Haversine — metres between two GPS points
+        const a = Math.sin(dlat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlon/2)**2;
+        const d = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        routeCumDist.push(routeCumDist[i-1] + d);
+      }
+      routeTotalDist = routeCumDist[routeCumDist.length - 1];
+    }
+
+    /**
+     * 將 progress(0–1) 映射到 路線上的實體位置。
+     * 使用累積距離插值，使跑者物理速度在直線和轉彎段保持一致。
+     */
+    function getPositionOnRoute(progress) {
+      if (!routeData) return null;
+      if (!routeCumDist) buildCumulativeDistances();
+      const wps = routeData.waypoints;
+      const target = Math.max(0, Math.min(1, progress)) * routeTotalDist;
+
+      // 二元搜尋：找到 target 落在哪兩個 waypoint 之間
+      let lo = 0, hi = wps.length - 2;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (routeCumDist[mid + 1] < target) lo = mid + 1;
+        else hi = mid;
+      }
+      const segLen = routeCumDist[lo + 1] - routeCumDist[lo];
+      const frac   = segLen > 0 ? (target - routeCumDist[lo]) / segLen : 0;
+      const p0 = wps[lo], p1 = wps[Math.min(lo + 1, wps.length - 1)];
+      return {
+        lat: p0.lat + (p1.lat - p0.lat) * frac,
+        lon: p0.lon + (p1.lon - p0.lon) * frac,
+      };
+    }
+
+    // ── 路線環境速度修正因子（基於研究數據）────────────────────────────────────
+    //   路線特殊段（進度 0–1 = 0–42.195km）
+    const ROUTE_MOD = {
+      hillStart: 15.0 / 42.195,  // 0.355 — 國軒路上坡段開始
+      hillPeak: 17.5 / 42.195,  // 0.415 — 最北點（最高點）
+      hillEnd: 20.0 / 42.195,  // 0.474 — 下坡結束
+      heatOnset: 18.0 / 42.195,  // 0.426 — 熱懲罰累積起點
+      // 補給站位置（progress）— 跑者停頓取水/補能
+      aidProgs: [5, 10, 20, 25, 30, 35, 40].map(km => km / 42.195),
+    };
+
+    /**
+     * 傳回該跑者在該進度下的環境速度修正值（乘數）
+     * @param {object} runner  - 跑者物件
+     * @param {number} prog    - 目前進度 0–1
+     * @param {number} heatPct - 熱懲罰百分比（來自 Simulator Agent）
+     * @param {number} dt      - 幀時間（秒）
+     */
+    function getEnvMod(runner, prog, heatPct, dt) {
+      let mod = 1.0;
+
+      // 1. 上坡段：15K–17.5K 減速，17.5K–20K 微幅下坡加速
+      //    研究：上坡造成 6–10% 配速下降（依跑者能力不同）
+      if (prog >= ROUTE_MOD.hillStart && prog <= ROUTE_MOD.hillPeak) {
+        const t = (prog - ROUTE_MOD.hillStart) / (ROUTE_MOD.hillPeak - ROUTE_MOD.hillStart);
+        const penalty = runner.type === 'elite' ? 0.04
+          : runner.type === 'fast' ? 0.06
+            : runner.type === 'walker' ? 0.11
+              : 0.085;
+        mod *= (1.0 - t * penalty);
+      } else if (prog > ROUTE_MOD.hillPeak && prog <= ROUTE_MOD.hillEnd) {
+        // 下坡微幅加速（不超過 +2%）
+        const t = (prog - ROUTE_MOD.hillPeak) / (ROUTE_MOD.hillEnd - ROUTE_MOD.hillPeak);
+        mod *= (1.0 + t * 0.018);
+      }
+
+      // 2. 熱＋濕度懲罰：18K 後線性累積
+      //    研究：高雄 22°C/70% 濕度，18K 後每公里多消耗 3–5% 額外體力
+      if (prog > ROUTE_MOD.heatOnset) {
+        const t = (prog - ROUTE_MOD.heatOnset) / (1.0 - ROUTE_MOD.heatOnset);
+        const heatImpact = (heatPct / 100) * 0.75; // 最多套用 75% 熱懲罰在終點
+        mod *= (1.0 - t * heatImpact);
+      }
+
+      // 3. 補給站停頓：跑者進入補給站半徑時短暫減速
+      //    研究：平均停頓 15–30 秒，此處模擬為進度窗口內的速度折扣
+      //    使用 aidCooldown 防止同一補給站重複觸發
+      if (runner.aidCooldown <= 0) {
+        for (const ap of ROUTE_MOD.aidProgs) {
+          if (Math.abs(prog - ap) < 0.004) {  // ~170m 半徑
+            runner.aidCooldown = 0.015;        // 鎖住 1.5% 進度的冷卻
+            mod *= 0.72;                       // 28% 速度下降（停下來喝水）
+            break;
+          }
+        }
+      } else {
+        runner.aidCooldown = Math.max(0, runner.aidCooldown - (baseProgressPerSecGlobal * dt));
+        mod *= 0.72; // 仍在補給站範圍內繼續減速
+      }
+
+      return mod;
+    }
+
+    let baseProgressPerSecGlobal = 0; // 給 getEnvMod 使用（由 animateRace 每幀更新）
+
+    function animateRace(timestamp) {
+      if (racePaused) { animationFrame = requestAnimationFrame(animateRace); return; }
+
+      const dt = lastTimestamp ? (timestamp - lastTimestamp) / 1000 : 0.016;
+      lastTimestamp = timestamp;
+
+      // baseProgressPerSec：平均跑者 (speedMult=1.0) 在 4.5h 模擬時間內跑完全程
+      // raceTime 以 simSpeed 倍速累積 → 每真實秒 raceTime += simSpeed
+      // 平均跑者需要的真實秒數 = (4.5 × 3600) / simSpeed
+      // 因此每真實秒的 progress 增量 = simSpeed / (4.5 × 3600)
+      const AVG_FINISH_SIM_SEC = 4.5 * 3600; // 16200 模擬秒 = 4:30:00
+      const baseProgressPerSec = simSpeed / AVG_FINISH_SIM_SEC;
+      baseProgressPerSecGlobal = baseProgressPerSec;
+
+      raceTime += dt * simSpeed;
+      finishedCount = 0;
+
+      // Read fatigue/environment params from Agent output
+      const fatigueOnset = ((simParams?.set_pace_model?.fatigue_onset_mile || 18) / 42.195);
+      const heatPenalty = simParams?.set_pace_model?.heat_penalty_pct || 3;
+
+      runners.forEach(runner => {
+        if (runner.finished) { finishedCount++; return; }
+
+        // ── Wave gate: hold runner until their wave is released ──────────────
+        if (!runner.released) {
+          if (raceTime >= runner.waveDelaySec) {
+            runner.released = true;
+          } else {
+            return; // still waiting in start corral — don't render or move
+          }
+        }
+
+        if (runner.dnf && runner.progress >= runner.dnfAt) {
+          runner.finished = true;
+          if (runner.marker) { map.removeLayer(runner.marker); runner.marker = null; }
+          return;
+        }
+
+        // ── 1. 個人疲勞模型（positive split，研究：後半段平均慢 8–18%）────────
+        let speedMod = 1.0;
+        if (runner.progress > fatigueOnset) {
+          const t = (runner.progress - fatigueOnset) / (1.0 - fatigueOnset);
+          // 使用個人崩速係數（personalSlowdown），而非全體平均
+          speedMod = 1.0 - t * (1.0 - 1.0 / runner.personalSlowdown);
+          speedMod = Math.max(0.45, speedMod + (Math.random() - 0.5) * 0.03);
+        }
+        // 35K 後撞牆期（研究：30–35K 是 DNF 最高峰段）
+        if (runner.progress > 0.83) speedMod *= (1.0 - (runner.progress - 0.83) * 0.18);
+        speedMod = Math.max(0.40, speedMod);
+
+        // ── 2. 路線環境修正（上坡/熱懲罰/補給站停頓）────────────────────────
+        const envMod = getEnvMod(runner, runner.progress, heatPenalty, dt);
+
+        runner.curSpeed = runner.speed * speedMod * envMod;
+        runner.progress += baseProgressPerSec * runner.curSpeed * dt;
+
+        // Update thought stage
+        if (runner.progress < 0.3) runner.thoughtStage = 'early';
+        else if (runner.progress < 0.7) runner.thoughtStage = 'mid';
+        else if (runner.progress < 0.95) runner.thoughtStage = 'late';
+        else runner.thoughtStage = 'finish';
+
+        if (runner.progress >= 1.0) {
+          runner.progress = 1.0;
+          runner.finished = true;
+          if (runner.marker) { map.removeLayer(runner.marker); runner.marker = null; }
+          return;
+        }
+
+        const pos = getPositionOnRoute(runner.progress);
+        if (!pos) return;
+
+        if (!runner.marker) {
+          runner.marker = L.marker([pos.lat, pos.lon], { icon: createRunnerMarker(runner), zIndexOffset: runner.type === 'elite' ? 1000 : 0 }).addTo(map);
+        } else {
+          runner.marker.setLatLng([pos.lat, pos.lon]);
+        }
+      });
+
+      // Update stats
+      const activeRunners = runners.filter(r => !r.finished).length;
+      document.getElementById('runners-count').textContent = (RUNNER_COUNT - finishedCount) + ' / ' + RUNNER_COUNT;
+      document.getElementById('stat-finished').textContent = finishedCount.toLocaleString();
+
+      // Leader stats — use curSpeed × base_kmh for realistic pace display
+      // Average runner (speedMult=1.0, curSpeed=1.0) finishes 42.195km in 4h30 → 9.38 km/h
+      const BASE_KMH = 9.38;
+      const active = runners.filter(r => !r.finished && r.progress > 0);
+      if (active.length > 0) {
+        const leader = active.reduce((a, b) => a.progress > b.progress ? a : b);
+        const kmNo = (leader.progress * 42.195).toFixed(1);
+        document.getElementById('stat-mile').textContent = `${kmNo} km`;
+        const paceKmh = (leader.curSpeed * BASE_KMH).toFixed(1);
+        document.getElementById('stat-leader').textContent = `${paceKmh} km/h`;
+      }
+
+      // Clock
+      const h = Math.floor(raceTime / 3600);
+      const m = Math.floor((raceTime % 3600) / 60);
+      const s = Math.floor(raceTime % 60);
+      document.getElementById('clock-display').textContent =
+        `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+
+      // Follow leader
+      if (followLeader) {
+        const elites = active.filter(r => r.type === 'elite');
+        if (elites.length > 0) {
+          const leader = elites.reduce((a, b) => a.progress > b.progress ? a : b);
+          const pos = getPositionOnRoute(leader.progress);
+          if (pos) map.panTo([pos.lat, pos.lon], { animate: true, duration: 0.5 });
+        }
+      }
+
+      // Thought bubbles — randomly pick a runner every few seconds
+      if (raceStarted && Math.random() < 0.01) {
+        showRandomThought();
+      }
+
+      if (finishedCount === RUNNER_COUNT) {
+        cancelAnimationFrame(animationFrame);
+        logEntry('result', '🏁 All runners have finished! Race complete.');
+        return;
+      }
+
+      animationFrame = requestAnimationFrame(animateRace);
+    }
+
+    function showRandomThought() {
+      const visible = runners.filter(r => !r.finished && r.showThought && r.marker);
+      if (!visible.length) return;
+      const runner = visible[Math.floor(Math.random() * visible.length)];
+      const thoughts = THOUGHTS_BY_STAGE[runner.thoughtStage] || THOUGHTS_BY_STAGE.early;
+      const thought = thoughts[Math.floor(Math.random() * thoughts.length)];
+      const pos = runner.marker.getLatLng();
+      const pt = map.latLngToContainerPoint(pos);
+
+      // Remove old bubble
+      if (thoughtBubbleDom) thoughtBubbleDom.remove();
+      clearTimeout(thoughtTimer);
+
+      thoughtBubbleDom = document.createElement('div');
+      thoughtBubbleDom.className = 'thought-bubble';
+      thoughtBubbleDom.textContent = thought;
+      thoughtBubbleDom.style.left = pt.x + 'px';
+      thoughtBubbleDom.style.top = pt.y + 'px';
+      document.getElementById('map-container').appendChild(thoughtBubbleDom);
+
+      thoughtTimer = setTimeout(() => {
+        if (thoughtBubbleDom) { thoughtBubbleDom.remove(); thoughtBubbleDom = null; }
+      }, 2500);
+    }
+
+    // ── Agent control functions ───────────────────────────────────────────────────
+    async function runPlanner() {
+      const prompt = document.getElementById('prompt-input').value;
+      document.getElementById('btn-plan').disabled = true;
+      setStatus('planning');
+      setStep('plan', 'active');
+      clearLog();
+      logEntry('thinking', '🗺️ Planner Agent starting...');
+
+      try {
+        const res = await fetch(`${API}/api/plan`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt })
+        });
+
+        let planFinalized = false;
+        await consumeSSE(res, (event) => {
+          const { type, content, tool, input } = event;
+          if (type === 'thinking') logEntry('thinking', content);
+          else if (type === 'tool_use') logEntry('tool', content, JSON.stringify(input, null, 2).slice(0, 200));
+          else if (type === 'tool_result') logEntry('result', content);
+          else if (type === 'final') {
+            planFinalized = true;
+            logEntry('result', '✅ Plan finalized!');
+            document.getElementById('btn-eval').disabled = false;
+            setStep('plan', 'done');
+          }
+        });
+
+        // Fallback: if 'final' event was missed, still unlock evaluator
+        if (!planFinalized) {
+          logEntry('result', '✅ Planning complete!');
+          document.getElementById('btn-eval').disabled = false;
+          setStep('plan', 'done');
+        }
+      } catch (e) {
+        logEntry('error', 'Planner failed: ' + e.message);
+        // Even on error, check backend state and unlock if plan exists
+        try {
+          const state = await fetch(`${API}/api/state`).then(r => r.json());
+          if (state.has_plan) {
+            document.getElementById('btn-eval').disabled = false;
+            setStep('plan', 'done');
+          }
+        } catch (_) { }
+      }
+      document.getElementById('btn-plan').disabled = false;
+      setStatus('idle');
+    }
+
+    async function runEvaluator() {
+      document.getElementById('btn-eval').disabled = true;
+      setStatus('evaluating');
+      setStep('eval', 'active');
+      logEntry('thinking', '⚖️ Evaluator Agent starting...');
+
+      // Show score section
+      document.getElementById('overall-score-ring').style.display = 'flex';
+      document.getElementById('score-bars').innerHTML = '';
+
+      try {
+        const res = await fetch(`${API}/api/evaluate`, { method: 'POST' });
+
+        let evalFinalized = false;
+        await consumeSSE(res, (event) => {
+          const { type, content, criterion, score, severity, justification, suggestions,
+            overall_score, passed, improvements, summary } = event;
+
+          if (type === 'thinking') logEntry('thinking', content);
+          else if (type === 'score') {
+            logEntry('score', content, justification);
+            renderScoreBar(criterion, score, severity);
+          }
+          else if (type === 'evaluation_complete') {
+            evalFinalized = true;
+            renderOverallScore(overall_score, passed, summary);
+            if (improvements?.length) renderImprovements(improvements);
+            document.getElementById('btn-sim').disabled = false;
+            setStep('eval', 'done');
+          }
+          else if (type === 'final') {
+            logEntry('result', content);
+          }
+        });
+
+        // Fallback: unlock simulator if event was missed
+        if (!evalFinalized) {
+          document.getElementById('btn-sim').disabled = false;
+          setStep('eval', 'done');
+          logEntry('result', '✅ Evaluation complete!');
+        }
+      } catch (e) {
+        logEntry('error', 'Evaluator failed: ' + e.message);
+        document.getElementById('btn-sim').disabled = false;
+        setStep('eval', 'done');
+      }
+      document.getElementById('btn-eval').disabled = false;
+      setStatus('idle');
+    }
+
+    async function runSimulator() {
+      document.getElementById('btn-sim').disabled = true;
+      setStatus('simulating');
+      setStep('sim', 'active');
+      logEntry('thinking', '🏃 Simulator Agent starting...');
+
+      try {
+        const res = await fetch(`${API}/api/simulate`, { method: 'POST' });
+
+        await consumeSSE(res, (event) => {
+          const { type, content, data } = event;
+          if (type === 'thinking') logEntry('thinking', content);
+          else if (type === 'sim_config') {
+            logEntry('tool', content);
+            if (data) renderSimConfig(data);
+          }
+          else if (type === 'sim_ready') {
+            logEntry('result', content);
+            setStep('sim', 'done');
+            // Load sim params and initialize runners
+            loadSimParamsAndInit();
+          }
+        });
+      } catch (e) {
+        logEntry('error', 'Simulator failed: ' + e.message);
+        // Init with defaults anyway
+        initRunners();
+        enableRaceStart();
+      }
+      document.getElementById('btn-sim').disabled = false;
+      setStatus('idle');
+    }
+
+    async function loadSimParamsAndInit() {
+      try {
+        const res = await fetch(`${API}/api/sim-params`);
+        simParams = await res.json();
+        renderFullSimConfig(simParams);
+      } catch (e) { }
+      initRunners();
+      enableRaceStart();
+    }
+
+    function enableRaceStart() {
+      document.getElementById('btn-start-race').disabled = false;
+      logEntry('result', '🚀 Ready to start the race! Click "▶ Start Race"');
+    }
+
+    // ── Race controls ────────────────────────────────────────────────────────────
+    function startRace() {
+      if (!runners.length) initRunners();
+      raceStarted = true;
+      racePaused = false;
+      lastTimestamp = null;
+      document.getElementById('race-clock').style.display = 'block';
+      document.getElementById('btn-start-race').disabled = true;
+      document.getElementById('btn-pause-race').disabled = false;
+      logEntry('result', '🏁 Race started! 10,000 runners are off!');
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      animationFrame = requestAnimationFrame(animateRace);
+    }
+
+    function pauseRace() {
+      racePaused = !racePaused;
+      document.getElementById('btn-pause-race').textContent = racePaused ? '▶ Resume' : '⏸ Pause';
+    }
+
+    function resetAll() {
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      runners.forEach(r => { if (r.marker) map.removeLayer(r.marker); });
+      runners = [];
+      raceStarted = false;
+      racePaused = false;
+      raceTime = 0;
+      finishedCount = 0;
+      lastTimestamp = null;
+      document.getElementById('race-clock').style.display = 'none';
+      document.getElementById('clock-display').textContent = '0:00:00';
+      document.getElementById('runners-count').textContent = '0';
+      document.getElementById('stat-finished').textContent = '0';
+      document.getElementById('stat-leader').textContent = '—';
+      document.getElementById('stat-mile').textContent = '—';
+      document.getElementById('btn-start-race').disabled = false;
+      document.getElementById('btn-pause-race').disabled = true;
+      document.getElementById('btn-pause-race').textContent = '⏸ Pause';
+      fetch(`${API}/api/reset`, { method: 'POST' }).catch(() => { });
+      // Re-enable pipeline
+      document.getElementById('btn-plan').disabled = false;
+      document.getElementById('btn-eval').disabled = true;
+      document.getElementById('btn-sim').disabled = true;
+      clearLog();
+      setStep('plan', '');
+      setStep('eval', '');
+      setStep('sim', '');
+      setStatus('idle');
+      logEntry('thinking', 'System reset. Ready to start a new simulation.');
+    }
+
+    function updateSpeed(val) {
+      simSpeed = parseInt(val);
+      document.getElementById('speed-label').textContent = val + 'x';
+    }
+
+    function toggleFollow() {
+      followLeader = !followLeader;
+      document.getElementById('btn-follow').style.background = followLeader ? 'rgba(59,130,246,0.3)' : '';
+    }
+
+    function fitRoute() {
+      if (routePolyline) map.fitBounds(routePolyline.getBounds(), { padding: [40, 40] });
+    }
+
+    function toggleSatellite() {
+      if (!usingSatellite) {
+        if (!satelliteLayer) {
+          satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Esri', maxZoom: 19
+          });
+        }
+        map.removeLayer(tileLayer);
+        satelliteLayer.addTo(map);
+        usingSatellite = true;
+      } else {
+        if (satelliteLayer) map.removeLayer(satelliteLayer);
+        tileLayer.addTo(map);
+        usingSatellite = false;
+      }
+    }
+
+    // ── SSE consumer ─────────────────────────────────────────────────────────────
+    function processSSELines(lines, handler) {
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const event = JSON.parse(line.slice(6));
+            if (event.type !== 'done') handler(event);
+          } catch (e) { }
+        }
+      }
+    }
+
+    async function consumeSSE(response, handler) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          // ⬇ Fix: flush any remaining data in buffer when stream ends
+          if (buffer.trim()) {
+            processSSELines(buffer.split('\n'), handler);
+          }
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop(); // keep incomplete last line in buffer
+        processSSELines(lines, handler);
+      }
+    }
+
+    // ── UI helpers ───────────────────────────────────────────────────────────────
+    function logEntry(type, content, detail) {
+      const log = document.getElementById('agent-log');
+      const el = document.createElement('div');
+      el.className = `log-entry log-${type}`;
+      el.innerHTML = `<strong>${renderMarkdown(content)}</strong>`;
+      if (detail) el.innerHTML += `<div class="detail">${escapeHtml(detail)}</div>`;
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+      // Auto-expand bottom bar if collapsed when new agent events arrive
+      if (bottomBarCollapsed && (type === 'thinking' || type === 'tool' || type === 'result')) {
+        toggleBottomBar();
+      }
+      updateLogCount();
+    }
+
+    function clearLog() {
+      document.getElementById('agent-log').innerHTML = '';
+      updateLogCount();
+    }
+
+    function renderMarkdown(text) {
+      return escapeHtml(text).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    }
+
+    function escapeHtml(text) {
+      return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function setStatus(s) {
+      const badge = document.getElementById('status-badge');
+      badge.className = `status-badge ${s}`;
+      badge.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+      badge.id = 'status-badge';
+    }
+
+    function setStep(name, state) {
+      const el = document.getElementById(`step-${name}`);
+      if (!el) return;
+      el.className = `step ${state}`;
+      if (state === 'done') el.querySelector('.step-dot').textContent = '✓';
+      else if (state === 'active') el.querySelector('.step-dot').textContent = name === 'plan' ? '1' : name === 'eval' ? '2' : '3';
+      else el.querySelector('.step-dot').textContent = name === 'plan' ? '1' : name === 'eval' ? '2' : '3';
+    }
+
+    function renderScoreBar(criterion, score, severity) {
+      const container = document.getElementById('score-bars');
+      const label = criterion.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const colorClass = score >= 80 ? 'high' : score >= 60 ? 'mid' : 'low';
+      const el = document.createElement('div');
+      el.className = 'score-item';
+      el.innerHTML = `
+    <div class="score-label">
+      <span>${label}</span>
+      <span style="color:${score >= 80 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444'}">${score.toFixed(0)}</span>
+    </div>
+    <div class="score-bar-bg">
+      <div class="score-bar ${colorClass}" style="width:0%" id="bar-${criterion}"></div>
+    </div>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        const bar = document.getElementById(`bar-${criterion}`);
+        if (bar) bar.style.width = score + '%';
+      }, 50);
+    }
+
+    function renderOverallScore(score, passed, summary) {
+      const circumference = 2 * Math.PI * 22;
+      const offset = circumference * (1 - score / 100);
+      const arc = document.getElementById('score-arc');
+      arc.style.strokeDashoffset = offset;
+      arc.style.stroke = passed ? '#10b981' : score >= 70 ? '#f59e0b' : '#ef4444';
+
+      document.getElementById('score-number').textContent = score.toFixed(0);
+      document.getElementById('score-verdict').textContent = passed ? '✅ PASSED' : '⛔ REVISION NEEDED';
+      document.getElementById('score-verdict').className = `score-ring-info h4 ${passed ? 'badge-pass' : 'badge-fail'}`;
+      document.getElementById('score-subtitle').textContent = summary ? summary.slice(0, 60) + '...' : '';
+    }
+
+    function renderImprovements(list) {
+      const sec = document.getElementById('improvements-section');
+      const ul = document.getElementById('improvements-list');
+      sec.style.display = 'block';
+      ul.innerHTML = list.map(i => `<div class="improvement-item">${escapeHtml(i)}</div>`).join('');
+    }
+
+    function renderSimConfig(data) {
+      const sec = document.getElementById('sim-summary');
+      const div = document.getElementById('sim-config-display');
+      sec.style.display = 'block';
+      let html = '';
+      for (const [k, v] of Object.entries(data)) {
+        if (typeof v === 'object') continue;
+        html += `<div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">${k.replace(/_/g, ' ')}</span><span>${v}</span></div>`;
+      }
+      div.innerHTML += html;
+    }
+
+    function renderFullSimConfig(params) {
+      const sec = document.getElementById('sim-summary');
+      const div = document.getElementById('sim-config-display');
+      sec.style.display = 'block';
+      const pop = params.set_runner_population || params.runner_population || {};
+      const pace = params.set_pace_model || params.pace_model || {};
+      div.innerHTML = `
+    <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">Total runners</span><span>${(pop.total_runners || 10000).toLocaleString()}</span></div>
+    <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">Start waves</span><span>${pop.start_waves || 5}</span></div>
+    <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">Positive split</span><span>${pace.positive_split_pct || 78}%</span></div>
+    <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">Fatigue onset</span><span>Mile ${pace.fatigue_onset_mile || 18}</span></div>
+    <div style="display:flex;justify-content:space-between"><span style="color:var(--muted)">DNF rate</span><span>${((params.set_race_events || params.race_events || {}).dnf_rate * 100 || 2.5).toFixed(1)}%</span></div>
+  `;
+    }
+
+    // ── Bottom bar resize & toggle ───────────────────────────────────────────────
+    let bottomBarCollapsed = false;
+    let bottomBarPrevH = 180;
+
+    function toggleBottomBar() {
+      const app = document.getElementById('app');
+      if (!bottomBarCollapsed) {
+        bottomBarPrevH = parseFloat(app.style.getPropertyValue('--bottom-h')) || 180;
+        app.style.setProperty('--bottom-h', '36px');
+        bottomBarCollapsed = true;
+        document.getElementById('btn-toggle-log').textContent = '↑';
+      } else {
+        app.style.setProperty('--bottom-h', bottomBarPrevH + 'px');
+        bottomBarCollapsed = false;
+        document.getElementById('btn-toggle-log').textContent = '↕';
+      }
+      setTimeout(() => map.invalidateSize(), 50);
+    }
+
+    (function initBottomResize() {
+      const handle = document.getElementById('resize-bottom');
+      const app = document.getElementById('app');
+      let dragging = false;
+
+      handle.addEventListener('mousedown', e => {
+        dragging = true;
+        handle.classList.add('dragging');
+        document.body.style.cursor = 'row-resize';
+        document.body.style.userSelect = 'none';
+        e.preventDefault();
+      });
+
+      document.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        const appRect = app.getBoundingClientRect();
+        const newH = Math.max(36, Math.min(500, appRect.bottom - e.clientY - 6));
+        app.style.setProperty('--bottom-h', newH + 'px');
+        bottomBarCollapsed = newH <= 36;
+        document.getElementById('btn-toggle-log').textContent = bottomBarCollapsed ? '↑' : '↕';
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        handle.classList.remove('dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        if (!bottomBarCollapsed) {
+          bottomBarPrevH = parseFloat(app.style.getPropertyValue('--bottom-h')) || 180;
+        }
+        map.invalidateSize();
+      });
+
+      handle.addEventListener('dblclick', () => toggleBottomBar());
+    })();
+
+    // Update log entry count badge
+    function updateLogCount() {
+      const count = document.getElementById('agent-log').children.length;
+      const badge = document.getElementById('log-entry-count');
+      if (badge) badge.textContent = count > 0 ? count + ' entries' : '';
+    }
+
+    // ── Panel resize ─────────────────────────────────────────────────────────────
+    (function initPanelResize() {
+      const app = document.getElementById('app');
+
+      function makeResizable(handleId, cssVar, direction) {
+        const handle = document.getElementById(handleId);
+        let dragging = false;
+        let startX = 0;
+        let startVal = 0;
+        let collapsed = false;
+        let prevVal = 320;
+
+        function getCurrentVal() {
+          const raw = app.style.getPropertyValue(cssVar);
+          return raw ? parseInt(raw) : 320;
+        }
+
+        handle.addEventListener('mousedown', e => {
+          e.preventDefault();
+          dragging = true;
+          startX = e.clientX;
+          startVal = getCurrentVal();
+          handle.classList.add('dragging');
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+        });
+
+        document.addEventListener('mousemove', e => {
+          if (!dragging) return;
+          const delta = direction === 'left' ? e.clientX - startX : startX - e.clientX;
+          let newVal = Math.max(0, Math.min(startVal + delta, 560));
+          // Snap to 0 when very small
+          if (newVal < 30) newVal = 0;
+          app.style.setProperty(cssVar, newVal + 'px');
+          map.invalidateSize();
+        });
+
+        document.addEventListener('mouseup', () => {
+          if (!dragging) return;
+          dragging = false;
+          handle.classList.remove('dragging');
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+          // Update collapsed state
+          collapsed = getCurrentVal() < 30;
+          if (!collapsed) prevVal = getCurrentVal();
+          map.invalidateSize();
+        });
+
+        // Double-click to collapse / restore
+        handle.addEventListener('dblclick', () => {
+          if (!collapsed) {
+            prevVal = getCurrentVal() || 320;
+            app.style.setProperty(cssVar, '0px');
+            collapsed = true;
+          } else {
+            app.style.setProperty(cssVar, prevVal + 'px');
+            collapsed = false;
+          }
+          setTimeout(() => map.invalidateSize(), 50);
+        });
+      }
+
+      makeResizable('resize-left', '--left-w', 'left');
+      makeResizable('resize-right', '--right-w', 'right');
+    })();
+
+    // ── Init ─────────────────────────────────────────────────────────────────────
+    loadRoute();
+
+    // Check backend health
+    fetch(`${API}/api/health`)
+      .then(r => r.json())
+      .then(d => {
+        if (!d.api_key_set) {
+          logEntry('error', '⚠️ ANTHROPIC_API_KEY not set in backend. Agents will not work.');
+          logEntry('thinking', 'Set the key in your .env file and restart the server.');
+        } else {
+          logEntry('thinking', '✅ Backend connected. Claude API key detected. Ready to plan!');
+        }
+      })
+      .catch(() => {
+        logEntry('error', '⚠️ Backend not running. Start with: cd backend && python main.py');
+        logEntry('thinking', 'The map is showing a demo route. Start the backend to use agents.');
+      });
+  </script>
+</body>
+
+</html>
